@@ -29,7 +29,8 @@
 - 1ファイル完結
 - `<script src="smartanchor.js" defer></script>` だけで動作
 - ES5 寄りで古めのブラウザでも壊れにくい
-- CSP が厳しいサイトでも使いやすい設計
+- CSP が厳しいサイトでも使いやすい設計（`data-*` 属性だけで設定でき、インラインスクリプト不要）
+- `html { scroll-behavior: smooth; }` が指定されたサイトでもアニメーションが崩れない
 - HTML / CSS をほぼ変更せずに導入可能
 - LP / コーポレート / WordPress / 静的サイト向け
 
@@ -87,7 +88,7 @@ scroll-margin-top: 72px;
 ### デメリット
 
 - JavaScript に依存する
-- ヘッダの高さが動的に変わる場合は offset 調整が必要
+- ヘッダの高さが動的に変わる場合は `offset` に関数を渡すか `autoOffset` を使う必要がある
 
 ---
 
@@ -117,7 +118,7 @@ SPA（React / Vue など）では、
 
 ### 最小構成（推奨）
 
-```
+```html
 <script>
   window.SMARTANCHOR_CONFIG = {
     offset: 72,
@@ -127,18 +128,66 @@ SPA（React / Vue など）では、
 <script src="smartanchor.js" defer></script>
 ```
 
+### CSP が厳しいサイト（インラインスクリプト不可）
+
+`<script>` タグの `data-*` 属性で設定できます。オプション名はケバブケースにします（`headerSelector` → `data-header-selector`）。
+
+```html
+<script src="smartanchor.js" data-offset="72" data-auto-init defer></script>
+```
+
+真偽値は、属性があるだけ（または `"true"`）で `true`、`"false"` で `false` になります。
+関数を渡すオプション（`onBeforeScroll` など）は属性では指定できません。
+
+### CDN（jsDelivr / GitHub 経由）
+
+```html
+<script src="https://cdn.jsdelivr.net/gh/monou-jp/smartanchor@v1.1.0/smartanchor.js" data-offset="72" data-auto-init defer></script>
+```
+
+> 本番では自サイト配信（`'self'`）を推奨します。CDN を使う場合はバージョンを固定してください。
+
 ---
 
 ## 使い方
 
 ### 基本
 
+```js
+var sa = smartAnchor({
+  offset: 72,
+  duration: 300,
+  easing: "easeOut"
+});
 ```
+
+`smartAnchor()` を再度呼ぶと、前のインスタンスは自動で破棄されます（二重登録を防止）。
+
+### JavaScript API（v1.1.0〜）
+
+```js
+var sa = smartAnchor({ offset: 72 });
+
+sa.scrollTo('#contact');             // ハッシュ or 要素を指定してスクロール
+sa.scrollTo(el, { immediate: true }); // アニメーションなし
+sa.update({ offset: 96 });           // 設定を後から変更
+sa.refresh();                        // レイアウト変化後に位置を再補正
+sa.destroy();                        // 全リスナーを解除
+
+smartAnchor.instance;                // 現在のインスタンス（autoInit 時の取得用）
+smartAnchor.version;                 // "1.1.0"
+```
+
+`scrollTo` のオプション: `immediate`（アニメーションなし）、`updateHash`（既定は設定値）、`focus`（既定は設定値）。
+
+### ヘッダ高さが変わる場合
+
+```js
 smartAnchor({
-offset: 72,
-duration: 300,
-easing: "easeOut",
-selector: 'a[href^="#"]'
+  offset: function (target) {
+    var header = document.querySelector('.site-header');
+    return (header ? header.offsetHeight : 0) + 16; // 16px の余白
+  }
 });
 ```
 
@@ -148,18 +197,32 @@ selector: 'a[href^="#"]'
 
 | option | type | default | 説明 |
 |------|------|---------|------|
-| offset | number | 0 | 固定ヘッダの高さ |
-| selector | string | a[href^="#"] | 対象リンク |
+| offset | number / function | 0 | 固定ヘッダの高さ。関数なら `(target) => number` |
+| selector | string | `a[href*="#"], area[href*="#"]` | 対象リンク（同一ページを指すものだけを処理） |
+| exclude | string | `[data-bs-toggle], [data-toggle], [role="tab"]` | 対象外にするリンク（タブ・アコーディオン等） |
 | animate | boolean | true | スクロールアニメーション |
 | duration | number | 280 | アニメーション時間（ms） |
-| easing | string | easeOut | linear / easeOut / easeInOut |
+| easing | string / function | easeOut | linear / easeOut / easeInOut / `(t) => number` |
+| respectReducedMotion | boolean | true | OS の「視差効果を減らす」設定時はアニメーションしない |
 | updateHash | boolean | true | URLハッシュを更新 |
-| historyMode | string | push | push / replace |
-| focus | boolean | true | スクロール後にフォーカス |
+| historyMode | string | push | push / replace（同じハッシュの連続クリックは常に replace） |
+| focus | boolean | true | スクロール後にフォーカス（a11y） |
 | autoOffset | boolean | false | ヘッダ高さ自動推定 |
 | headerSelector | string | header | autoOffset 用 |
 | ignoreAttr | string | data-smartanchor-ignore | 個別除外用 |
+| ignoreWithin | string | (空) | このセレクタ内のリンクは除外（例: `.modal, .drawer`） |
+| handleHashChange | boolean | true | `location.hash` の変更やURL直接入力によるジャンプも補正 |
 | autoInit | boolean | false | 自動初期化 |
+| onBeforeScroll | function | null | スクロール前フック。`false` を返すと中止（通常ジャンプ） |
+| onAfterScroll | function | null | スクロール完了後フック |
+
+フックには `{ hash, target, top, offset }` が渡されます。
+
+### 自動で除外されるリンク
+
+- `target="_blank"` など別ウィンドウで開くリンク、`download` 属性付きリンク
+- 別ページ・別クエリ（`?a=1`）を指すリンク
+- Ctrl / Shift / Cmd / Alt を押しながらのクリック、中クリック
 
 ---
 
@@ -167,26 +230,46 @@ selector: 'a[href^="#"]'
 
 ### 固定ヘッダ
 
-```
+```js
 window.SMARTANCHOR_CONFIG = {
-offset: 72,
-autoInit: true
+  offset: 72,
+  autoInit: true
 };
 ```
 
 ### sticky ヘッダ
 
-```
+```js
 smartAnchor({
-offset: 56
+  offset: 56
 });
 ```
 
 ### 特定リンクを無効化
 
-```
+```html
 <a href="#section" data-smartanchor-ignore>通常ジャンプ</a>
 ```
+
+### フォーカス時のアウトラインが気になる場合
+
+`focus: true` のとき、見出しなどフォーカスできない要素には一時的に `tabindex="-1"` が付きます（フォーカスが外れると削除）。
+
+```css
+[tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
+```
+
+### 注意: `:target` 疑似クラス
+
+`updateHash` は History API でURLを更新するため、ブラウザの仕様上 CSS の `:target` は更新されません。
+`:target` でハイライトしている場合は `onAfterScroll` でクラスを付け替えてください。
+
+---
+
+## 開発メモ
+
+GitHub Pages は `docs/` のみを公開するため、デモ用に `docs/smartanchor.js`（ルートの `smartanchor.js` のコピー）を置いています。
+本体を変更したら `cp smartanchor.js docs/smartanchor.js` で同期してください（CI で差分をチェックしています）。
 
 ---
 

@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>SmartAnchor Demo | 固定ヘッダ対応アンカー補正</title>
     <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous">
     <style>
         :root {
             --header-h: 72px;
@@ -35,16 +36,9 @@
         }
     </style>
 
-    <!-- SmartAnchor config (drop-in) -->
-    <script>
-        window.SMARTANCHOR_CONFIG = {
-            offset: 72,
-            autoInit: true
-        };
-    </script>
-
-    <!-- SmartAnchor (demo assumes docs/demo.html, library at ../smartanchor.js) -->
-    <script src="../smartanchor.js" defer></script>
+    <!-- SmartAnchor (drop-in, CSP friendly: configured via data-* attributes, no inline script needed)
+         docs/smartanchor.js is a copy of /smartanchor.js because GitHub Pages serves only /docs. -->
+    <script src="smartanchor.js" data-offset="72" data-auto-init defer></script>
 </head>
 
 <body>
@@ -86,10 +80,12 @@
                     <p class="text-muted small">OFF にすると「見出しがヘッダに隠れる」問題が再現されます。</p>
                     <ul class="list-group list-group-flush mb-3">
                         <li class="list-group-item border-0 px-0 py-1"><a href="#what" class="text-decoration-none">SmartAnchorとは</a></li>
+                        <li class="list-group-item border-0 px-0 py-1"><a href="#whats-new" class="text-decoration-none">v1.1.0 の新機能</a></li>
                         <li class="list-group-item border-0 px-0 py-1"><a href="#problem" class="text-decoration-none">なぜ問題が起きるのか</a></li>
                         <li class="list-group-item border-0 px-0 py-1"><a href="#try" class="text-decoration-none">ON/OFF UI（使い方）</a></li>
                         <li class="list-group-item border-0 px-0 py-1"><a href="#usage" class="text-decoration-none">導入方法（初心者向け）</a></li>
                         <li class="list-group-item border-0 px-0 py-1"><a href="#options" class="text-decoration-none">設定一覧（制作会社向け）</a></li>
+                        <li class="list-group-item border-0 px-0 py-1"><a href="#api" class="text-decoration-none">JavaScript API・応用</a></li>
                         <li class="list-group-item border-0 px-0 py-1"><a href="#csp" class="text-decoration-none">CSP・広告・設定による注意点</a></li>
                         <li class="list-group-item border-0 px-0 py-1"><a href="#troubleshooting" class="text-decoration-none">動かない時のチェック</a></li>
                         <li class="list-group-item border-0 px-0 py-1"><a href="#about-monou" class="text-decoration-none">制作：門王（依頼受付）</a></li>
@@ -98,7 +94,12 @@
                     <div class="demo-box bg-light">
                         <strong class="d-block mb-2 text-primary">クイックテスト</strong>
                         <p class="text-muted small mb-2">このリンクは SmartAnchor を無効化します（常に通常ジャンプ）。</p>
-                        <a href="#problem" data-smartanchor-ignore class="btn btn-sm btn-outline-secondary">data-smartanchor-ignore（通常ジャンプ）</a>
+                        <div class="d-flex flex-wrap gap-2">
+                            <a href="#problem" data-smartanchor-ignore class="btn btn-sm btn-outline-secondary">data-smartanchor-ignore（通常ジャンプ）</a>
+                            <a href="index.html#usage" class="btn btn-sm btn-outline-primary">同一ページURL（index.html#usage）</a>
+                            <button type="button" id="jsScrollBtn" class="btn btn-sm btn-outline-primary">JS API: scrollTo()</button>
+                            <a href="#top" class="btn btn-sm btn-outline-primary">#top</a>
+                        </div>
                     </div>
                 </div>
             </nav>
@@ -109,6 +110,19 @@
                     固定ヘッダ（<code>position: fixed / sticky</code>）が原因で発生するアンカーリンクのズレを、
                     既存サイトに後付けで一括解決する軽量スクリプトです。
                 </p>
+            </section>
+
+            <section id="whats-new" class="mb-5">
+                <h2 class="h3 border-bottom pb-2 mb-3">v1.1.0 の新機能 <span class="badge bg-success fs-6 align-middle">NEW</span></h2>
+                <ul class="list-group list-group-flush">
+                    <li class="list-group-item border-0 px-0"><strong>data 属性で設定</strong>：<code>&lt;script data-offset="72" data-auto-init&gt;</code> だけで動作。インラインスクリプトを禁止する CSP でも使えます。</li>
+                    <li class="list-group-item border-0 px-0"><strong>JavaScript API</strong>：<code>scrollTo()</code> / <code>update()</code> / <code>refresh()</code> / <code>destroy()</code>。</li>
+                    <li class="list-group-item border-0 px-0"><strong>動的なヘッダ高さ</strong>：<code>offset</code> に関数を渡せます。</li>
+                    <li class="list-group-item border-0 px-0"><strong>URL 変更にも追従</strong>：<code>location.hash</code> の書き換えや URL 直接入力でのジャンプも補正（<code>handleHashChange</code>）。</li>
+                    <li class="list-group-item border-0 px-0"><strong>リンク判定の強化</strong>：<code>/page.html#id</code> 形式の同一ページリンク、<code>#top</code> に対応。Bootstrap のタブ等・<code>target="_blank"</code>・<code>download</code> は自動で除外。</li>
+                    <li class="list-group-item border-0 px-0"><strong>安定性</strong>：スクロール後のリサイズで引き戻されない、アニメーション中の操作で即停止、<code>scroll-behavior: smooth</code> のサイトでも崩れない。</li>
+                </ul>
+                <p class="small text-muted mt-2 mb-0">目次下の「クイックテスト」のボタンで、同一ページURL・<code>scrollTo()</code>・<code>#top</code> を試せます。</p>
             </section>
 
             <section id="problem" class="mb-5">
@@ -131,10 +145,15 @@
 
             <section id="usage" class="mb-5">
                 <h2 class="h3 border-bottom pb-2 mb-3">導入方法（初心者向け）</h2>
+                <h3 class="h6 mt-3">方法1：script タグだけ（おすすめ・CSP 対応）</h3>
+                <pre>&lt;script src="/assets/js/smartanchor.js" data-offset="72" data-auto-init defer&gt;&lt;/script&gt;</pre>
+                <p class="small text-muted">オプション名はケバブケースで指定します（例：<code>headerSelector</code> → <code>data-header-selector</code>、<code>autoOffset</code> → <code>data-auto-offset</code>）。値のない属性は <code>true</code>、<code>"false"</code> で <code>false</code> になります。</p>
+                <h3 class="h6 mt-3">方法2：設定オブジェクト</h3>
                 <pre>&lt;script&gt;
   window.SMARTANCHOR_CONFIG = { offset: 72, autoInit: true };
 &lt;/script&gt;
 &lt;script src="/assets/js/smartanchor.js" defer&gt;&lt;/script&gt;</pre>
+                <p class="small text-muted mb-0">関数（<code>offset</code> 関数やフック）を使う場合はこちら、または下の JavaScript API を使います。</p>
             </section>
 
             <section id="options" class="mb-5">
@@ -145,16 +164,65 @@
                             <tr><th>option</th><th>type</th><th>説明</th></tr>
                         </thead>
                         <tbody>
-                            <tr><td>offset</td><td>number</td><td>固定ヘッダの高さ</td></tr>
+                            <tr><td>offset</td><td>number / function</td><td>固定ヘッダの高さ（関数なら <code>(target) =&gt; number</code>）</td></tr>
                             <tr><td>animate</td><td>boolean</td><td>スクロールアニメ</td></tr>
                             <tr><td>duration</td><td>number</td><td>アニメ時間（ms）</td></tr>
-                            <tr><td>easing</td><td>string</td><td>linear / easeOut / easeInOut</td></tr>
+                            <tr><td>easing</td><td>string / function</td><td>linear / easeOut / easeInOut / <code>(t) =&gt; number</code></td></tr>
                             <tr><td>updateHash</td><td>boolean</td><td>URLハッシュ更新</td></tr>
                             <tr><td>historyMode</td><td>string</td><td>push / replace</td></tr>
+                            <tr><td>respectReducedMotion</td><td>boolean</td><td>OS の「視差効果を減らす」設定時はアニメなし</td></tr>
+                            <tr><td>ignoreAttr</td><td>string</td><td>個別除外用の属性名（既定 data-smartanchor-ignore）</td></tr>
                             <tr><td>focus</td><td>boolean</td><td>a11y focus</td></tr>
+                            <tr><td>autoOffset / headerSelector</td><td>boolean / string</td><td>ヘッダ高さを自動取得</td></tr>
+                            <tr><td>selector / exclude</td><td>string</td><td>対象リンク / 除外リンク</td></tr>
+                            <tr><td>ignoreWithin</td><td>string</td><td>このコンテナ内のリンクは除外</td></tr>
+                            <tr><td>handleHashChange</td><td>boolean</td><td>URL直接変更時も補正</td></tr>
+                            <tr><td>onBeforeScroll / onAfterScroll</td><td>function</td><td>フック（false で中止）</td></tr>
                         </tbody>
                     </table>
                 </div>
+            </section>
+
+            <section id="api" class="mb-5">
+                <h2 class="h3 border-bottom pb-2 mb-3">JavaScript API・応用</h2>
+                <pre>var sa = smartAnchor({ offset: 72 });
+
+sa.scrollTo('#contact');              // ハッシュ or 要素へスクロール
+sa.scrollTo(el, { immediate: true }); // アニメーションなし
+sa.update({ offset: 96 });            // 設定を後から変更
+sa.refresh();                         // レイアウト変化後に再補正
+sa.destroy();                         // 全リスナーを解除
+
+smartAnchor.instance;                 // autoInit で作られたインスタンス
+smartAnchor.version;                  // "1.1.0"</pre>
+                <p class="small text-muted"><code>smartAnchor()</code> を再度呼ぶと前のインスタンスは自動で破棄されます。このデモの ON/OFF も <code>destroy()</code> と再初期化で切り替えています。</p>
+
+                <h3 class="h5 mt-4">ヘッダの高さが変わるサイト</h3>
+                <pre>smartAnchor({
+  offset: function (target) {
+    var header = document.querySelector('.site-header');
+    return (header ? header.offsetHeight : 0) + 16; // 16px の余白
+  }
+});</pre>
+
+                <h3 class="h5 mt-4">フック</h3>
+                <pre>smartAnchor({
+  onBeforeScroll: function (d) {
+    // d = { hash, target, top, offset }
+    if (d.hash === '#no-scroll') return false; // false で中止（通常ジャンプ）
+  },
+  onAfterScroll: function (d) {
+    d.target.classList.add('is-highlighted'); // :target の代わりに
+  }
+});</pre>
+                <p class="small text-muted">URL 更新は History API で行うため、CSS の <code>:target</code> は更新されません。ハイライトには <code>onAfterScroll</code> を使ってください。</p>
+
+                <h3 class="h5 mt-4">除外ルール</h3>
+                <ul class="small text-muted mb-0">
+                    <li><code>data-smartanchor-ignore</code> 属性のリンク、<code>ignoreWithin</code> に一致するコンテナ内のリンク</li>
+                    <li><code>exclude</code>（既定：<code>[data-bs-toggle], [data-toggle], [role="tab"]</code>）に一致するリンク</li>
+                    <li><code>target="_blank"</code>・<code>download</code> 付きリンク、別ページ・別クエリを指すリンク、修飾キー付きクリック</li>
+                </ul>
             </section>
 
             <section id="csp" class="mb-5">
@@ -163,6 +231,8 @@
                 <h3 class="h5 mt-4">CSP</h3>
                 <p class="text-muted small">
                     外部JSを禁止している場合、smartanchor.js 自体が読み込めません。推奨は自サイト配信（'self'）です。
+                    インラインスクリプトを禁止している場合は、<code>window.SMARTANCHOR_CONFIG</code> の代わりに
+                    <code>&lt;script src="smartanchor.js" data-offset="72" data-auto-init&gt;</code> の data 属性で設定してください。
                 </p>
 
                 <h3 class="h5 mt-4">広告ブロッカー</h3>
@@ -216,7 +286,7 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold">offset（px）</label>
-                            <input id="offsetInput" type="number" class="form-select form-select-sm" min="0" step="1" value="72" />
+                            <input id="offsetInput" type="number" class="form-control form-control-sm" min="0" step="1" value="72" />
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold">animate</label>
@@ -227,7 +297,7 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold">duration（ms）</label>
-                            <input id="durationInput" type="number" class="form-select form-select-sm" min="0" step="10" value="280" />
+                            <input id="durationInput" type="number" class="form-control form-control-sm" min="0" step="10" value="280" />
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold">easing</label>
@@ -268,9 +338,7 @@
                         </div>
                     </div>
 
-                    <div id="copyHint" class="alert alert-success py-1 px-2 mt-2 small" style="display:none;">
-                        コピーしました
-                    </div>
+                    <div id="copyHint" class="alert alert-success py-1 px-2 mt-2 small" style="display:none;" role="status"></div>
 
                     <div class="mt-4">
                         <label class="form-label small fw-bold text-primary">生成されたスニペット</label>
@@ -288,53 +356,55 @@
 
 <footer class="bg-light py-5 mt-5 border-top">
     <div class="container text-center">
-        <p class="text-muted small mb-0">SmartAnchor Demo Page / &copy; monou.jp</p>
+        <p class="text-muted small mb-0">SmartAnchor v1.1.0 Demo Page / <a href="https://github.com/monou-jp/smartanchor" class="text-muted">GitHub</a> / &copy; monou.jp</p>
     </div>
 </footer>
 
 <!-- Bootstrap 5 JS Bundle -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"
+        integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
 
 <script>
     (function () {
         'use strict';
 
-        var state = {
-            mode: 'on',
-            cfg: {
-                offset: 72,
-                animate: true,
-                duration: 280,
-                easing: 'easeOut',
-                updateHash: true,
-                historyMode: 'push',
-                focus: true
-            }
+        var DEFAULTS = {
+            offset: 72,
+            animate: true,
+            duration: 280,
+            easing: 'easeOut',
+            updateHash: true,
+            historyMode: 'push',
+            focus: true
         };
 
-        var elMode = document.getElementById('modeSelect');
-        var elOffset = document.getElementById('offsetInput');
-        var elAnimate = document.getElementById('animateSelect');
-        var elDuration = document.getElementById('durationInput');
-        var elEasing = document.getElementById('easingSelect');
-        var elUpdateHash = document.getElementById('updateHashSelect');
-        var elHistoryMode = document.getElementById('historyModeSelect');
-        var elFocus = document.getElementById('focusSelect');
+        var state = { mode: 'on', cfg: {} };
+        var instance = null;
 
-        var elApply = document.getElementById('applyBtn');
-        var elReset = document.getElementById('resetBtn');
-        var elCopy = document.getElementById('copyBtn');
+        function $(id) { return document.getElementById(id); }
 
-        var elStatusText = document.getElementById('statusText');
-        var elStatusConfig = document.getElementById('statusConfig');
-        var elSnippet = document.getElementById('snippetBox');
-        var elCopyHint = document.getElementById('copyHint');
-        var elPill = document.getElementById('pill-mode');
+        var elMode = $('modeSelect');
+        var elOffset = $('offsetInput');
+        var elAnimate = $('animateSelect');
+        var elDuration = $('durationInput');
+        var elEasing = $('easingSelect');
+        var elUpdateHash = $('updateHashSelect');
+        var elHistoryMode = $('historyModeSelect');
+        var elFocus = $('focusSelect');
+
+        var elStatusText = $('statusText');
+        var elStatusConfig = $('statusConfig');
+        var elSnippet = $('snippetBox');
+        var elCopyHint = $('copyHint');
+        var elPill = $('pill-mode');
 
         function toBool(v) { return String(v) === 'true'; }
         function num(v, fallback) {
             var n = parseInt(v, 10);
-            return isNaN(n) ? fallback : n;
+            return isNaN(n) || n < 0 ? fallback : n;
+        }
+        function pick(v, allowed, fallback) {
+            return allowed.indexOf(v) >= 0 ? v : fallback;
         }
 
         function formatConfig(cfg) {
@@ -347,157 +417,108 @@
                 ', focus=' + cfg.focus;
         }
 
-        function escapeHtml(s) {
-            return String(s)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;');
-        }
-
-        // Safer: snippet does not contain literal <script> tags in this JS block.
-        // We output an HTML-escaped snippet for copy/paste display.
-        function buildSnippetEscaped(cfg) {
-            var snippet = ''
+        // Values are validated in readUIIntoState(), and the snippet is shown via textContent.
+        function buildSnippet(cfg) {
+            return ''
                 + '<script>\n'
                 + '  window.SMARTANCHOR_CONFIG = {\n'
                 + '    offset: ' + cfg.offset + ',\n'
-                + '    animate: ' + (cfg.animate ? 'true' : 'false') + ',\n'
+                + '    animate: ' + cfg.animate + ',\n'
                 + '    duration: ' + cfg.duration + ',\n'
                 + '    easing: "' + cfg.easing + '",\n'
-                + '    updateHash: ' + (cfg.updateHash ? 'true' : 'false') + ',\n'
+                + '    updateHash: ' + cfg.updateHash + ',\n'
                 + '    historyMode: "' + cfg.historyMode + '",\n'
-                + '    focus: ' + (cfg.focus ? 'true' : 'false') + ',\n'
+                + '    focus: ' + cfg.focus + ',\n'
                 + '    autoInit: true\n'
                 + '  };\n'
                 + '<\/script>\n'
                 + '<script src="smartanchor.js" defer><\/script>\n';
-
-            return escapeHtml(snippet);
         }
 
-function setStatus() {
-var on = (state.mode === 'on');
-elStatusText.textContent = on ? 'SmartAnchor ON' : 'SmartAnchor OFF（通常ジャンプ）';
-elStatusConfig.textContent = formatConfig(state.cfg);
-elSnippet.innerHTML = buildSnippetEscaped(state.cfg);
-elPill.textContent = 'Mode: ' + (on ? 'SmartAnchor ON' : 'SmartAnchor OFF');
-}
+        function setStatus() {
+            var on = (state.mode === 'on');
+            var loaded = typeof window.smartAnchor === 'function';
+            elStatusText.textContent = !loaded ? 'smartanchor.js の読み込みに失敗しました'
+                : on ? 'SmartAnchor ON (v' + window.smartAnchor.version + ')' : 'SmartAnchor OFF（通常ジャンプ）';
+            elStatusConfig.textContent = formatConfig(state.cfg);
+            elSnippet.textContent = buildSnippet(state.cfg);
+            elPill.textContent = 'Mode: ' + (on ? 'SmartAnchor ON' : 'SmartAnchor OFF');
+        }
 
-function applyToSmartAnchor(cfg) {
-window.SMARTANCHOR_CONFIG = window.SMARTANCHOR_CONFIG || {};
-window.SMARTANCHOR_CONFIG.offset = cfg.offset;
-window.SMARTANCHOR_CONFIG.animate = cfg.animate;
-window.SMARTANCHOR_CONFIG.duration = cfg.duration;
-window.SMARTANCHOR_CONFIG.easing = cfg.easing;
-window.SMARTANCHOR_CONFIG.updateHash = cfg.updateHash;
-window.SMARTANCHOR_CONFIG.historyMode = cfg.historyMode;
-window.SMARTANCHOR_CONFIG.focus = cfg.focus;
-window.SMARTANCHOR_CONFIG.autoInit = true;
-}
+        function readUIIntoState() {
+            state.mode = pick(elMode.value, ['on', 'off'], 'on');
+            state.cfg = {
+                offset: num(elOffset.value, DEFAULTS.offset),
+                animate: toBool(elAnimate.value),
+                duration: num(elDuration.value, DEFAULTS.duration),
+                easing: pick(elEasing.value, ['easeOut', 'easeInOut', 'linear'], DEFAULTS.easing),
+                updateHash: toBool(elUpdateHash.value),
+                historyMode: pick(elHistoryMode.value, ['push', 'replace'], DEFAULTS.historyMode),
+                focus: toBool(elFocus.value)
+            };
+        }
 
-function readUIIntoState() {
-state.mode = elMode.value;
-state.cfg.offset = num(elOffset.value, 72);
-state.cfg.animate = toBool(elAnimate.value);
-state.cfg.duration = num(elDuration.value, 280);
-state.cfg.easing = elEasing.value;
-state.cfg.updateHash = toBool(elUpdateHash.value);
-state.cfg.historyMode = elHistoryMode.value;
-state.cfg.focus = toBool(elFocus.value);
-}
+        // ON: (re)initialise with the UI values / OFF: destroy() -> pure native jumps
+        function apply() {
+            readUIIntoState();
+            if (typeof window.smartAnchor !== 'function') { setStatus(); return; }
 
-// OFF mode: force "native-like" behavior (no offset)
-function nativeAnchorHandler(e) {
-if (state.mode !== 'off') return;
+            if (state.mode === 'off') {
+                if (instance) instance.destroy();
+                instance = null;
+            } else if (instance) {
+                instance.update(state.cfg);
+            } else {
+                instance = window.smartAnchor(state.cfg);
+            }
+            setStatus();
+        }
 
-if (e.defaultPrevented) return;
-if (e.button != null && e.button !== 0) return;
-if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        function showHint(ok) {
+            elCopyHint.className = 'alert py-1 px-2 mt-2 small ' + (ok ? 'alert-success' : 'alert-danger');
+            elCopyHint.textContent = ok ? 'コピーしました' : 'コピーできませんでした（手動で選択してください）';
+            elCopyHint.style.display = 'block';
+            setTimeout(function () { elCopyHint.style.display = 'none'; }, 2000);
+        }
 
-var t = e.target;
-while (t && t !== document) {
-if (t.tagName && t.tagName.toLowerCase() === 'a') break;
-t = t.parentNode;
-}
-if (!t || t === document) return;
+        $('applyBtn').addEventListener('click', apply);
 
-var href = t.getAttribute('href') || '';
-if (!href || href === '#' || href.charAt(0) !== '#') return;
+        $('resetBtn').addEventListener('click', function () {
+            elMode.value = 'on';
+            elOffset.value = DEFAULTS.offset;
+            elAnimate.value = String(DEFAULTS.animate);
+            elDuration.value = DEFAULTS.duration;
+            elEasing.value = DEFAULTS.easing;
+            elUpdateHash.value = String(DEFAULTS.updateHash);
+            elHistoryMode.value = DEFAULTS.historyMode;
+            elFocus.value = String(DEFAULTS.focus);
+            apply();
+        });
 
-if (e.preventDefault) e.preventDefault();
+        $('copyBtn').addEventListener('click', function () {
+            elCopyHint.style.display = 'none';
+            var raw = buildSnippet(state.cfg);
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(raw).then(function () { showHint(true); }, function () { showHint(false); });
+            } else {
+                showHint(false);
+            }
+        });
 
-try { window.location.hash = href; } catch (ex) {}
+        $('jsScrollBtn').addEventListener('click', function () {
+            if (instance) instance.scrollTo('#troubleshooting');
+            else location.hash = '#troubleshooting';
+        });
 
-var id = href.slice(1);
-try { id = decodeURIComponent(id); } catch (ex2) {}
-var target = document.getElementById(id) || (document.getElementsByName(id)[0]);
-if (target && target.scrollIntoView) {
-try { target.scrollIntoView(); } catch (ex3) {}
-}
-}
-
-document.addEventListener('click', nativeAnchorHandler, false);
-
-elApply.addEventListener('click', function () {
-readUIIntoState();
-applyToSmartAnchor(state.cfg);
-setStatus();
-});
-
-elReset.addEventListener('click', function () {
-elMode.value = 'on';
-elOffset.value = 72;
-elAnimate.value = 'true';
-elDuration.value = 280;
-elEasing.value = 'easeOut';
-elUpdateHash.value = 'true';
-elHistoryMode.value = 'push';
-elFocus.value = 'true';
-
-readUIIntoState();
-applyToSmartAnchor(state.cfg);
-setStatus();
-});
-
-elCopy.addEventListener('click', function () {
-elCopyHint.style.display = 'none';
-
-            // Copy the real (non-escaped) snippet
-            var raw = ''
-                + '<script>\n'
-                + '  window.SMARTANCHOR_CONFIG = {\n'
-                + '    offset: ' + state.cfg.offset + ',\n'
-                + '    animate: ' + (state.cfg.animate ? 'true' : 'false') + ',\n'
-                + '    duration: ' + state.cfg.duration + ',\n'
-                + '    easing: "' + state.cfg.easing + '",\n'
-                + '    updateHash: ' + (state.cfg.updateHash ? 'true' : 'false') + ',\n'
-                + '    historyMode: "' + state.cfg.historyMode + '",\n'
-                + '    focus: ' + (state.cfg.focus ? 'true' : 'false') + ',\n'
-                + '    autoInit: true\n'
-                + '  };\n'
-                + '<\/script>\n'
-                + '<script src="smartanchor.js" defer><\/script>\n';
-
-if (navigator.clipboard && navigator.clipboard.writeText) {
-navigator.clipboard.writeText(raw).then(function () {
-elCopyHint.style.display = 'block';
-setTimeout(function () { elCopyHint.style.display = 'none'; }, 1800);
-}, function () {
-elCopyHint.style.display = 'block';
-setTimeout(function () { elCopyHint.style.display = 'none'; }, 2200);
-});
-} else {
-elCopyHint.style.display = 'block';
-setTimeout(function () { elCopyHint.style.display = 'none'; }, 2200);
-}
-});
-
-// Init
-readUIIntoState();
-applyToSmartAnchor(state.cfg);
-setStatus();
-
-})();
+        // smartanchor.js is deferred: it runs right before DOMContentLoaded.
+        function init() {
+            instance = window.smartAnchor ? window.smartAnchor.instance : null;
+            readUIIntoState();
+            setStatus();
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+        else init();
+    })();
 </script>
 
 </body>

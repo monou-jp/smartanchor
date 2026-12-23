@@ -1,0 +1,22 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check
+        run: node --check smartanchor.js
+      - name: Demo copy is in sync
+        run: cmp smartanchor.js docs/smartanchor.js || (echo "docs/smartanchor.js is out of date. Run: cp smartanchor.js docs/smartanchor.js" && exit 1)

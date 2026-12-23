@@ -1,6 +1,6 @@
 /*! smartanchor.js - fixed/sticky header friendly anchor correction (BSD-3-Clause) */
 /*!
- * SmartAnchor.js v1.0.0
+ * SmartAnchor.js v1.1.0
  * Copyright (c) 2026 門王 (https://monou.jp)
  * SPDX-License-Identifier: BSD-3-Clause
  *
@@ -32,22 +32,36 @@
 (function (window, document) {
     'use strict';
 
+    // Non-browser environments (SSR / Node): export a no-op and bail out.
+    if (!window || !document) {
+        if (typeof module === 'object' && module && module.exports) {
+            module.exports = function () { return null; };
+        }
+        return;
+    }
+
+    var VERSION = '1.1.0';
+
+    // Captured synchronously: only available while this file is executing.
+    var currentScript = document.currentScript || null;
+
     // =========================
     // Defaults (edit here for 1-file operation)
     // =========================
     var DEFAULT_CONFIG = {
         // Basic
-        selector: 'a[href^="#"]',
-        offset: 0,                 // fixed header height
+        selector: 'a[href*="#"], area[href*="#"]', // only same-document links are handled
+        exclude: '[data-bs-toggle], [data-toggle], [role="tab"]', // UI widgets that use href="#id"
+        offset: 0,                 // number, or function (target) => number
         animate: true,
         duration: 280,
-        easing: 'easeOut',         // linear | easeOut | easeInOut
+        easing: 'easeOut',         // linear | easeOut | easeInOut | function (t) => t
         respectReducedMotion: true,
 
         // Recommended (production-friendly)
         updateHash: true,
         historyMode: 'push',       // push | replace
-        focus: true,               // focus target for a11y (adds tabindex=-1 temporarily)
+        focus: true,               // focus target for a11y (adds tabindex=-1 until blur)
         ignoreAttr: 'data-smartanchor-ignore', // per-link escape hatch
 
         // Optional "smart" offset
@@ -56,24 +70,33 @@
         headerSelector: 'header',
 
         // Optional: ignore if inside these containers (e.g., modals/sidebars with inner scroll)
-        // NOTE: lightweight heuristic. If you use nested scrolling areas heavily, keep empty.
         ignoreWithin: '',          // e.g. '.modal, .drawer'
+
+        // Correct native jumps caused by URL bar edits / location.hash changes
+        handleHashChange: true,
 
         // Auto init
         autoInit: false,
 
         // Hooks
-        onBeforeScroll: null,
+        onBeforeScroll: null,      // return false to cancel (native jump happens instead)
         onAfterScroll: null
     };
 
     // =========================
     // Helpers (ES5-safe)
     // =========================
+    var hasOwn = Object.prototype.hasOwnProperty;
+
+    function isPlainObject(o) {
+        return !!o && Object.prototype.toString.call(o) === '[object Object]' && !o.nodeType;
+    }
+
     function extend(to, from) {
-        if (!from) return to;
+        if (!isPlainObject(from)) return to;
         for (var k in from) {
-            if (Object.prototype.hasOwnProperty.call(from, k)) to[k] = from[k];
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+            if (hasOwn.call(from, k)) to[k] = from[k];
         }
         return to;
     }
@@ -88,60 +111,92 @@
         catch (e) { return false; }
     }
 
-    function closestTag(el, tagName) {
-        tagName = (tagName || '').toLowerCase();
-        while (el && el !== document) {
-            if (el.tagName && el.tagName.toLowerCase() === tagName) return el;
-            el = el.parentNode;
-        }
-        return null;
-    }
-
-    function hasAttr(el, attr) {
-        return !!(el && el.getAttribute && el.getAttribute(attr) != null);
-    }
+    var matchesFn = (function () {
+        var p = window.Element && Element.prototype;
+        return p && (p.matches || p.msMatchesSelector || p.webkitMatchesSelector || p.mozMatchesSelector || p.oMatchesSelector) || null;
+    })();
 
     function matchesSelector(el, selector) {
-        if (!el || !selector) return false;
-        var p = Element.prototype;
-        var fn = p.matches || p.matchesSelector || p.msMatchesSelector || p.webkitMatchesSelector || p.mozMatchesSelector || p.oMatchesSelector;
-        if (fn) {
-            try { return fn.call(el, selector); } catch (e) { return false; }
-        }
-        // minimal fallback: no selector match support
-        return false;
+        if (!el || !selector || el.nodeType !== 1 || !matchesFn) return false;
+        try { return matchesFn.call(el, selector); } catch (e) { return false; }
     }
 
     function closestMatch(el, selector) {
         if (!selector) return null;
-        while (el && el !== document) {
+        while (el && el.nodeType === 1) {
             if (matchesSelector(el, selector)) return el;
             el = el.parentNode;
         }
         return null;
     }
 
-    function getHashFromLink(a) {
-        if (!a) return '';
-        var href = a.getAttribute('href') || '';
-        if (href === '#' || href === '') return '';
-        if (href.charAt(0) === '#') return href;
-        return '';
+    function closestLink(el, selector) {
+        if (matchesFn) return closestMatch(el, selector);
+        // Very old browsers: fall back to <a>/<area> tag walk.
+        while (el && el.nodeType === 1) {
+            var t = el.tagName.toLowerCase();
+            if (t === 'a' || t === 'area') return el;
+            el = el.parentNode;
+        }
+        return null;
     }
 
-    function decodeHash(hash) {
-        if (!hash || hash.charAt(0) !== '#') return '';
-        var id = hash.slice(1);
-        try { id = decodeURIComponent(id); } catch (e) {}
-        return id;
+    function hasAttr(el, attr) {
+        return !!(attr && el && el.getAttribute && el.getAttribute(attr) != null);
     }
 
-    function getTargetElement(id) {
-        if (!id) return null;
-        var el = document.getElementById(id);
-        if (el) return el;
-        var byName = document.getElementsByName(id);
-        if (byName && byName.length) return byName[0];
+    function normPort(protocol, port) {
+        if ((protocol === 'http:' && port === '80') || (protocol === 'https:' && port === '443')) return '';
+        return port || '';
+    }
+
+    function normPath(p) {
+        p = p || '';
+        return p.charAt(0) === '/' ? p : '/' + p; // old IE omits the leading slash
+    }
+
+    // Returns "#hash" when the link points into the current document, otherwise ''.
+    function getSameDocumentHash(a) {
+        var raw = a.getAttribute('href');
+        if (raw == null || raw.indexOf('#') < 0) return '';
+
+        // Resolved properties honour <base href>, so "#x" may point to another page.
+        if (typeof a.href !== 'string' || !a.protocol) {
+            return (raw.charAt(0) === '#' && raw.length > 1) ? raw : '';
+        }
+
+        var loc = window.location;
+        if (a.protocol !== loc.protocol) return '';
+        if (a.hostname !== loc.hostname) return '';
+        if (normPort(a.protocol, a.port) !== normPort(loc.protocol, loc.port)) return '';
+        if (normPath(a.pathname) !== normPath(loc.pathname)) return '';
+        if ((a.search || '') !== (loc.search || '')) return '';
+
+        var hash = a.hash || '';
+        return hash.length > 1 ? hash : '';
+    }
+
+    function getTargetElement(hash) {
+        if (!hash || hash.charAt(0) !== '#') return null;
+        var raw = hash.slice(1);
+        if (!raw) return null;
+
+        var decoded = raw;
+        try { decoded = decodeURIComponent(raw); } catch (e) {}
+
+        var candidates = decoded === raw ? [raw] : [raw, decoded];
+        for (var i = 0; i < candidates.length; i++) {
+            var el = document.getElementById(candidates[i]);
+            if (el) return el;
+            // Legacy <a name="..."> anchors only (not form fields etc.)
+            var byName = document.getElementsByName(candidates[i]);
+            for (var j = 0; byName && j < byName.length; j++) {
+                if (byName[j].tagName && byName[j].tagName.toLowerCase() === 'a') return byName[j];
+            }
+        }
+
+        // HTML spec: "#top" scrolls to the top when no element matches.
+        if (decoded.toLowerCase() === 'top') return document.documentElement;
         return null;
     }
 
@@ -151,9 +206,37 @@
                 (document.body ? document.body.scrollTop : 0);
     }
 
-    function scrollToY(y) { window.scrollTo(0, y); }
+    function getScrollX() {
+        return window.pageXOffset != null ? window.pageXOffset :
+            (document.documentElement && document.documentElement.scrollLeft) ? document.documentElement.scrollLeft :
+                (document.body ? document.body.scrollLeft : 0);
+    }
+
+    function getMaxScrollY() {
+        var de = document.documentElement;
+        var body = document.body;
+        var h = Math.max(de ? de.scrollHeight : 0, body ? body.scrollHeight : 0);
+        var vh = window.innerHeight || (de ? de.clientHeight : 0);
+        return Math.max(0, h - vh);
+    }
+
+    // "instant" bypasses `html { scroll-behavior: smooth }`, which would otherwise
+    // turn every animation frame into a new smooth scroll.
+    var supportsScrollBehavior = !!(document.documentElement && document.documentElement.style &&
+        'scrollBehavior' in document.documentElement.style);
+
+    function scrollToY(y) {
+        if (supportsScrollBehavior) {
+            try {
+                window.scrollTo({ top: y, left: getScrollX(), behavior: 'instant' });
+                return;
+            } catch (e) {}
+        }
+        window.scrollTo(getScrollX(), y);
+    }
 
     function getAbsoluteTop(el) {
+        if (el === document.documentElement || el === document.body) return 0;
         var rect = el.getBoundingClientRect();
         return rect.top + getScrollY();
     }
@@ -162,9 +245,15 @@
         return n < min ? min : (n > max ? max : n);
     }
 
-    function easingFn(name, t) {
-        if (name === 'linear') return t;
-        if (name === 'easeInOut') {
+    function easingFn(easing, t) {
+        if (typeof easing === 'function') {
+            try {
+                var v = +easing(t);
+                return isNaN(v) ? t : v;
+            } catch (e) { return t; }
+        }
+        if (easing === 'linear') return t;
+        if (easing === 'easeInOut') {
             return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
         }
         // easeOut default
@@ -173,19 +262,24 @@
 
     function supportsRAF() { return !!window.requestAnimationFrame; }
 
-    function animateScroll(fromY, toY, duration, easingName, done) {
-        var start = now();
-        var diff = toY - fromY;
+    var supportsPassive = (function () {
+        var supported = false;
+        try {
+            var opts = Object.defineProperty({}, 'passive', { get: function () { supported = true; return false; } });
+            window.addEventListener('smartanchor-test', null, opts);
+            window.removeEventListener('smartanchor-test', null, opts);
+        } catch (e) {}
+        return supported;
+    })();
 
-        function step() {
-            var t = (now() - start) / duration;
-            t = t >= 1 ? 1 : t;
-            var eased = easingFn(easingName, t);
-            scrollToY(fromY + diff * eased);
-            if (t < 1) window.requestAnimationFrame(step);
-            else if (done) done();
-        }
-        window.requestAnimationFrame(step);
+    function addListener(el, type, handler, passive) {
+        if (el.addEventListener) el.addEventListener(type, handler, (passive && supportsPassive) ? { passive: true } : false);
+        else if (el.attachEvent) el.attachEvent('on' + type, handler);
+    }
+
+    function removeListener(el, type, handler) {
+        if (el.removeEventListener) el.removeEventListener(type, handler, false);
+        else if (el.detachEvent) el.detachEvent('on' + type, handler);
     }
 
     function safeUpdateHash(hash, mode) {
@@ -195,213 +289,400 @@
             return;
         }
         try {
-            if (mode === 'replace') history.replaceState(null, '', hash);
+            // Clicking the same link repeatedly should not pile up history entries.
+            if (mode === 'replace' || window.location.hash === hash) history.replaceState(history.state, '', hash);
             else history.pushState(null, '', hash);
         } catch (e) {
             window.location.hash = hash;
         }
     }
 
-    function focusTarget(el) {
-        if (!el) return;
-        var had = el.hasAttribute && el.hasAttribute('tabindex');
-        var prev = had ? el.getAttribute('tabindex') : null;
+    var NATIVELY_FOCUSABLE = /^(a|area|button|input|select|textarea|iframe|summary)$/i;
+
+    function focusTarget(el, top) {
+        if (!el || el === document.documentElement || el === document.body || !el.focus) return;
+
+        var added = false;
+        if (!hasAttr(el, 'tabindex') && !(NATIVELY_FOCUSABLE.test(el.tagName) && !el.disabled)) {
+            el.setAttribute('tabindex', '-1');
+            added = true;
+        }
 
         try {
-            if (!had) el.setAttribute('tabindex', '-1');
             el.focus({ preventScroll: true });
         } catch (e) {
             try { el.focus(); } catch (e2) {}
         }
 
-        if (!had) {
-            try { el.removeAttribute('tabindex'); } catch (e3) {}
-        } else if (prev !== null) {
-            try { el.setAttribute('tabindex', prev); } catch (e4) {}
+        // Browsers without `preventScroll` scroll the element to the very top (under the header).
+        if (Math.abs(getScrollY() - top) > 1) scrollToY(top);
+
+        // Keep tabindex while focused; removing it immediately triggers focus fixup
+        // (focus jumps back to <body>) in modern browsers.
+        if (added) {
+            var onBlur = function () {
+                removeListener(el, 'blur', onBlur);
+                try { el.removeAttribute('tabindex'); } catch (e3) {}
+            };
+            addListener(el, 'blur', onBlur);
         }
     }
 
-    function getAnchorURLParts(a) {
-        // ES5-safe: use <a> parser
-        var tmp = document.createElement('a');
-        tmp.href = a.href;
-        return {
-            hostname: tmp.hostname,
-            pathname: tmp.pathname,
-            hash: tmp.hash
-        };
+    function callHook(fn, detail) {
+        if (typeof fn !== 'function') return undefined;
+        try { return fn(detail); } catch (e) { return undefined; }
     }
 
-    function computeAutoOffset(cfg) {
-        if (!cfg.autoOffset) return cfg.offset || 0;
-        if (!document.querySelector) return cfg.offset || 0;
+    function computeOffset(cfg, target) {
+        var base = +cfg.offset || 0;
+
+        if (typeof cfg.offset === 'function') {
+            var v;
+            try { v = +cfg.offset(target); } catch (e) { v = 0; }
+            return isNaN(v) ? 0 : v;
+        }
+
+        if (!cfg.autoOffset || !document.querySelector) return base;
 
         var header = null;
-        try { header = document.querySelector(cfg.headerSelector || 'header'); } catch (e) {}
-        if (!header) return cfg.offset || 0;
+        try { header = document.querySelector(cfg.headerSelector || 'header'); } catch (e2) {}
+        if (!header) return base;
 
         // Keep it cheap: offsetHeight
-        var h = header.offsetHeight || 0;
-        return h || (cfg.offset || 0);
+        return header.offsetHeight || base;
+    }
+
+    // --- data-* attributes on the <script> tag (CSP friendly, no inline script needed)
+    function toKebab(s) {
+        return s.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+    }
+
+    function readScriptConfig(script) {
+        var out = {};
+        if (!script || !script.getAttribute) return out;
+        for (var k in DEFAULT_CONFIG) {
+            if (!hasOwn.call(DEFAULT_CONFIG, k)) continue;
+            var def = DEFAULT_CONFIG[k];
+            var type = typeof def;
+            if (k === 'offset') type = 'number';
+            if (type !== 'boolean' && type !== 'number' && type !== 'string') continue;
+
+            var v = script.getAttribute('data-' + toKebab(k));
+            if (v == null) continue;
+
+            if (type === 'boolean') out[k] = (v === '' || v === 'true' || v === '1');
+            else if (type === 'number') {
+                var n = parseFloat(v);
+                if (!isNaN(n)) out[k] = n;
+            } else out[k] = v;
+        }
+        return out;
     }
 
     function makeConfig(userConfig) {
         var cfg = {};
         extend(cfg, DEFAULT_CONFIG);
         extend(cfg, window.SMARTANCHOR_CONFIG);
+        extend(cfg, readScriptConfig(currentScript));
         extend(cfg, userConfig);
-
-        cfg.offset = +cfg.offset || 0;
-        cfg.duration = +cfg.duration || 0;
-
-        if (cfg.respectReducedMotion && prefersReducedMotion()) {
-            cfg.animate = false;
-        }
+        normalizeConfig(cfg);
         return cfg;
     }
 
-    function addListener(el, type, handler) {
-        if (el.addEventListener) el.addEventListener(type, handler, false);
-        else if (el.attachEvent) el.attachEvent('on' + type, handler);
+    function normalizeConfig(cfg) {
+        if (typeof cfg.offset !== 'function') cfg.offset = +cfg.offset || 0;
+        cfg.duration = Math.max(0, +cfg.duration || 0);
+        return cfg;
     }
 
     // =========================
     // Core
     // =========================
-    var last = { hash: '', cfg: null };
+    function SmartAnchor(cfg) {
+        var self = this;
+        this.config = cfg;
+        this._anim = null;          // running animation
+        this._last = null;          // { hash, target, top } for layout-shift correction
+        this._ignored = null;       // { hash, time } native jump we must not correct
+        this._resizeQueued = false;
+        this._destroyed = false;
 
-    function scrollToAnchor(hash, cfg, options) {
+        this._onClick = function (e) { self._handleClick(e || window.event); };
+        this._onHashChange = function () { self._handleHashChange(); };
+        this._onRelayout = function () { self._queueRelayout(); };
+        this._onUserInput = function () { self._cancelAnimation(); };
+        this._onReady = function () { self._handleInitialHash(); };
+
+        addListener(document, 'click', this._onClick);
+        addListener(window, 'hashchange', this._onHashChange);
+        addListener(window, 'resize', this._onRelayout);
+        addListener(window, 'orientationchange', this._onRelayout);
+        addListener(window, 'load', this._onRelayout);
+        // Let the user take over while an animation is running.
+        addListener(window, 'wheel', this._onUserInput, true);
+        addListener(window, 'touchstart', this._onUserInput, true);
+        addListener(window, 'keydown', this._onUserInput);
+
+        if (document.readyState === 'loading') {
+            addListener(document, 'DOMContentLoaded', this._onReady);
+        } else {
+            this._handleInitialHash();
+        }
+    }
+
+    SmartAnchor.prototype._cancelAnimation = function () {
+        var anim = this._anim;
+        if (!anim) return;
+        anim.cancelled = true;
+        if (anim.raf && window.cancelAnimationFrame) window.cancelAnimationFrame(anim.raf);
+        this._anim = null;
+    };
+
+    SmartAnchor.prototype._computeTop = function (target) {
+        var offset = computeOffset(this.config, target);
+        var top = getAbsoluteTop(target) - offset;
+        return { top: Math.round(clamp(top, 0, getMaxScrollY())), offset: offset };
+    };
+
+    /**
+     * Scroll to a hash ("#id") or element.
+     * options: { immediate, updateHash, focus }
+     * Returns true when SmartAnchor handled the scroll.
+     */
+    SmartAnchor.prototype.scrollTo = function (hashOrElement, options) {
+        if (this._destroyed) return false;
         options = options || {};
-        if (!hash || hash.charAt(0) !== '#') return false;
+        var cfg = this.config;
 
-        var id = decodeHash(hash);
-        if (!id) return false;
-
-        var target = getTargetElement(id);
+        var hash = '';
+        var target = null;
+        if (typeof hashOrElement === 'string') {
+            hash = hashOrElement.charAt(0) === '#' ? hashOrElement : '#' + hashOrElement;
+            target = getTargetElement(hash);
+        } else if (hashOrElement && hashOrElement.nodeType === 1) {
+            target = hashOrElement;
+            hash = target.id ? '#' + target.id : '';
+        }
         if (!target) return false;
 
-        var offset = computeAutoOffset(cfg);
-        var top = getAbsoluteTop(target) - offset;
-        top = clamp(top, 0, Number.MAX_SAFE_INTEGER || 9007199254740991);
+        var pos = this._computeTop(target);
+        var detail = { hash: hash, target: target, top: pos.top, offset: pos.offset };
 
-        if (typeof cfg.onBeforeScroll === 'function') {
-            try { cfg.onBeforeScroll({ hash: hash, target: target, top: top, offset: offset }); } catch (e) {}
-        }
+        if (callHook(cfg.onBeforeScroll, detail) === false) return false;
+
+        this._cancelAnimation();
+
+        var self = this;
+        var wantFocus = options.focus != null ? !!options.focus : !!cfg.focus;
+        var finish = function () {
+            self._last = { hash: hash, target: target, top: getScrollY() };
+            if (wantFocus) focusTarget(target, getScrollY());
+            callHook(cfg.onAfterScroll, detail);
+        };
+
+        var animate = !!cfg.animate && cfg.duration > 0 && supportsRAF() && !options.immediate &&
+            !(cfg.respectReducedMotion && prefersReducedMotion());
 
         var fromY = getScrollY();
-        var shouldAnimate = !!cfg.animate && cfg.duration > 0 && supportsRAF() && !options.immediate;
-
-        if (shouldAnimate) {
-            animateScroll(fromY, top, cfg.duration, cfg.easing, function () {
-                if (cfg.focus) focusTarget(target);
-                if (typeof cfg.onAfterScroll === 'function') {
-                    try { cfg.onAfterScroll({ hash: hash, target: target, top: top, offset: offset }); } catch (e2) {}
-                }
-            });
+        if (animate && Math.abs(fromY - pos.top) > 1) {
+            this._animate(fromY, pos.top, finish);
         } else {
-            scrollToY(top);
-            if (cfg.focus) focusTarget(target);
-            if (typeof cfg.onAfterScroll === 'function') {
-                try { cfg.onAfterScroll({ hash: hash, target: target, top: top, offset: offset }); } catch (e3) {}
+            scrollToY(pos.top);
+            finish();
+        }
+
+        var doUpdate = options.updateHash != null ? !!options.updateHash : !!cfg.updateHash;
+        if (doUpdate && hash) safeUpdateHash(hash, cfg.historyMode);
+
+        return true;
+    };
+
+    SmartAnchor.prototype._animate = function (fromY, toY, done) {
+        var cfg = this.config;
+        var self = this;
+        var start = now();
+        var diff = toY - fromY;
+        var anim = { cancelled: false, raf: 0 };
+        this._anim = anim;
+        this._last = null;
+
+        function step() {
+            if (anim.cancelled) return;
+            var t = (now() - start) / cfg.duration;
+            t = t >= 1 ? 1 : (t < 0 ? 0 : t);
+            scrollToY(fromY + diff * easingFn(cfg.easing, t));
+            if (t < 1) {
+                anim.raf = window.requestAnimationFrame(step);
+            } else {
+                if (self._anim === anim) self._anim = null;
+                done();
             }
         }
+        anim.raf = window.requestAnimationFrame(step);
+    };
 
-        last.hash = hash;
-        last.cfg = cfg;
-        return true;
-    }
+    SmartAnchor.prototype._shouldIgnoreLink = function (a, origin) {
+        var cfg = this.config;
+        if (hasAttr(a, cfg.ignoreAttr)) return true;
+        if (cfg.ignoreWithin && closestMatch(origin, cfg.ignoreWithin)) return true;
+        return false;
+    };
 
-    function isModifiedClick(e) {
-        return !!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
-    }
-
-    function shouldIgnoreByContainer(target, cfg) {
-        if (!cfg.ignoreWithin) return false;
-        // If selector matching isn't supported, fail open (do not ignore).
-        if (!Element.prototype || !(Element.prototype.matches || Element.prototype.msMatchesSelector || Element.prototype.webkitMatchesSelector)) {
-            return false;
-        }
-        return !!closestMatch(target, cfg.ignoreWithin);
-    }
-
-    function onDocumentClick(e, cfg) {
-        if (!e) return;
-        if (e.defaultPrevented) return;
+    SmartAnchor.prototype._handleClick = function (e) {
+        if (!e || this._destroyed) return;
+        if (e.defaultPrevented || e.returnValue === false) return;
         if (e.button != null && e.button !== 0) return; // left click only
-        if (isModifiedClick(e)) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
-        if (shouldIgnoreByContainer(e.target, cfg)) return;
-
-        var a = closestTag(e.target, 'a');
+        var cfg = this.config;
+        var origin = e.target || e.srcElement;
+        if (origin && origin.nodeType === 3) origin = origin.parentNode; // old Safari: text node
+        var a = closestLink(origin, cfg.selector);
         if (!a) return;
 
-        if (hasAttr(a, cfg.ignoreAttr)) return;
+        // Links that open elsewhere / download keep their native behaviour.
+        var targetAttr = a.getAttribute('target');
+        if (targetAttr && targetAttr.toLowerCase() !== '_self') return;
+        if (hasAttr(a, 'download')) return;
+        if (cfg.exclude && matchesSelector(a, cfg.exclude)) return;
 
-        var hash = getHashFromLink(a);
+        var hash = getSameDocumentHash(a);
         if (!hash) return;
 
-        // Ignore external path/host anchors (safety)
-        try {
-            var parts = getAnchorURLParts(a);
-            if (parts.hostname && window.location.hostname && parts.hostname !== window.location.hostname) return;
-            // normalize pathname (some browsers omit leading "/")
-            var p1 = parts.pathname || '';
-            var p2 = window.location.pathname || '';
-            if (p1 && p2 && p1 !== p2) return;
-        } catch (ex) {}
+        if (this._shouldIgnoreLink(a, origin)) {
+            this._ignored = { hash: hash, time: now() };
+            return;
+        }
 
-        var did = scrollToAnchor(hash, cfg, { immediate: false });
+        var did = this.scrollTo(hash, { immediate: false, updateHash: false });
         if (!did) return;
 
         if (e.preventDefault) e.preventDefault();
+        else e.returnValue = false;
 
         if (cfg.updateHash) safeUpdateHash(hash, cfg.historyMode);
+    };
+
+    // Native fragment jump puts the target exactly at the viewport top.
+    function isAtViewportTop(target) {
+        if (!target || target === document.documentElement) return false;
+        return Math.abs(target.getBoundingClientRect().top) < 2;
     }
 
-    function onInitialHash(cfg) {
+    SmartAnchor.prototype._handleHashChange = function () {
+        if (this._destroyed || !this.config.handleHashChange) return;
         var hash = window.location.hash;
-        if (!hash) return;
+        var ign = this._ignored;
+        this._ignored = null;
+        if (ign && ign.hash === hash && now() - ign.time < 1000) return;
 
-        // 1 tick delay to avoid layout race (fonts/headers) while staying minimal
+        // Browser-initiated navigations (URL bar) may scroll after the event: wait a frame.
+        var self = this;
+        var check = function () {
+            if (self._destroyed || window.location.hash !== hash) return;
+            var target = getTargetElement(hash);
+            // Back/forward restores the saved scroll position: leave it alone.
+            if (!isAtViewportTop(target)) return;
+            self.scrollTo(hash, { immediate: true, updateHash: false });
+        };
+        if (supportsRAF()) window.requestAnimationFrame(function () { setTimeout(check, 0); });
+        else setTimeout(check, 16);
+    };
+
+    SmartAnchor.prototype._handleInitialHash = function () {
+        var self = this;
+        var hash = window.location.hash;
+        if (!hash || hash.length < 2) return;
+
+        // 1 tick delay to let the browser perform its own jump first
         setTimeout(function () {
-            // immediate to avoid double-animate on load
-            scrollToAnchor(hash, cfg, { immediate: true });
+            if (self._destroyed) return;
+            var target = getTargetElement(hash);
+            if (!target) return;
+            // Skip when the browser restored a different position (reload / back-forward).
+            if (getScrollY() !== 0 && !isAtViewportTop(target)) return;
+            self.scrollTo(hash, { immediate: true, updateHash: false });
         }, 0);
-    }
+    };
 
-    function onResize() {
-        if (!last.hash || !last.cfg) return;
-        scrollToAnchor(last.hash, last.cfg, { immediate: true });
-    }
+    SmartAnchor.prototype._queueRelayout = function () {
+        if (this._resizeQueued || this._destroyed) return;
+        var self = this;
+        this._resizeQueued = true;
+        var run = function () {
+            self._resizeQueued = false;
+            self.refresh();
+        };
+        if (supportsRAF()) window.requestAnimationFrame(run);
+        else setTimeout(run, 16);
+    };
+
+    /**
+     * Re-apply the correction for the last anchor after layout changes
+     * (resize, image loading, ...), but only if the user hasn't scrolled away.
+     */
+    SmartAnchor.prototype.refresh = function () {
+        var last = this._last;
+        if (!last || this._anim || this._destroyed) return;
+        if (Math.abs(getScrollY() - last.top) > 2 || !last.target.parentNode) {
+            this._last = null;
+            return;
+        }
+        var pos = this._computeTop(last.target);
+        if (Math.abs(pos.top - last.top) > 1) scrollToY(pos.top);
+        last.top = getScrollY();
+    };
+
+    /** Merge new options into the running instance. */
+    SmartAnchor.prototype.update = function (newConfig) {
+        extend(this.config, newConfig);
+        normalizeConfig(this.config);
+        return this;
+    };
+
+    /** Remove all listeners and stop any animation. */
+    SmartAnchor.prototype.destroy = function () {
+        if (this._destroyed) return;
+        this._destroyed = true;
+        this._cancelAnimation();
+        this._last = null;
+        removeListener(document, 'click', this._onClick);
+        removeListener(document, 'DOMContentLoaded', this._onReady);
+        removeListener(window, 'hashchange', this._onHashChange);
+        removeListener(window, 'resize', this._onRelayout);
+        removeListener(window, 'orientationchange', this._onRelayout);
+        removeListener(window, 'load', this._onRelayout);
+        removeListener(window, 'wheel', this._onUserInput);
+        removeListener(window, 'touchstart', this._onUserInput);
+        removeListener(window, 'keydown', this._onUserInput);
+        if (smartAnchor.instance === this) smartAnchor.instance = null;
+    };
 
     // =========================
     // Public
     // =========================
+    /**
+     * Initialise SmartAnchor. Calling it again replaces the previous instance
+     * (prevents double handling when autoInit and manual init are mixed).
+     */
     function smartAnchor(userConfig) {
-        var cfg = makeConfig(userConfig);
-
-        // Event delegation (1 listener)
-        addListener(document, 'click', function (e) { onDocumentClick(e, cfg); });
-
-        // Initial hash correction
-        if (document.readyState === 'loading') {
-            addListener(document, 'DOMContentLoaded', function () { onInitialHash(cfg); });
-        } else {
-            onInitialHash(cfg);
-        }
-
-        // Follow viewport changes
-        addListener(window, 'resize', onResize);
-        addListener(window, 'orientationchange', onResize);
-
-        return cfg;
+        if (smartAnchor.instance) smartAnchor.instance.destroy();
+        var inst = new SmartAnchor(makeConfig(userConfig));
+        smartAnchor.instance = inst;
+        return inst;
     }
+
+    smartAnchor.version = VERSION;
+    smartAnchor.instance = null;
+    smartAnchor.defaults = DEFAULT_CONFIG;
 
     window.smartAnchor = smartAnchor;
+    if (typeof module === 'object' && module && module.exports) module.exports = smartAnchor;
 
     // Optional auto init (recommended for "drop-in")
-    if (window.SMARTANCHOR_CONFIG && window.SMARTANCHOR_CONFIG.autoInit) {
-        smartAnchor();
-    }
+    var globalCfg = isPlainObject(window.SMARTANCHOR_CONFIG) ? window.SMARTANCHOR_CONFIG : null;
+    var scriptCfg = readScriptConfig(currentScript);
+    var auto = hasOwn.call(scriptCfg, 'autoInit') ? scriptCfg.autoInit : !!(globalCfg && globalCfg.autoInit);
+    if (auto) smartAnchor();
 
-})(window, document);
+})(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);
