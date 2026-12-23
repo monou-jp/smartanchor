@@ -19,4 +19,8 @@ jobs:
       - name: Syntax check
         run: node --check smartanchor.js
       - name: Demo copy is in sync
-        run: cmp smartanchor.js docs/smartanchor.js || (echo "docs/smartanchor.js is out of date. Run: cp smartanchor.js docs/smartanchor.js" && exit 1)
+        run: |
+          if ! cmp smartanchor.js docs/smartanchor.js; then
+            echo "::error::docs/smartanchor.js is out of date (cp smartanchor.js docs/smartanchor.js)"
+            exit 1
+          fi
